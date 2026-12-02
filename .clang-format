@@ -1,0 +1,19 @@
+BasedOnStyle: LLVM
+UseTab: Always
+IndentWidth: 8
+TabWidth: 8
+BreakBeforeBraces: Linux
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: None
+IndentCaseLabels: false
+
+# Keep wrapped lines and C++ access labels on whole tab stops.
+ContinuationIndentWidth: 8
+ConstructorInitializerIndentWidth: 8
+AccessModifierOffset: -8
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+BreakConstructorInitializers: BeforeComma
+BreakInheritanceList: BeforeComma
+LineEnding: LF
+InsertNewlineAtEOF: true

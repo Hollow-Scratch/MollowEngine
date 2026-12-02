@@ -1,0 +1,20 @@
+#ifndef HOLLOWFRAMEWORK_PLATFORM_HEADER
+#define HOLLOWFRAMEWORK_PLATFORM_HEADER
+
+#include <GLFW/glfw3.h>
+#include <stdint.h>
+
+extern GLFWwindow *window;
+
+typedef struct WindowSpecification {
+	uint32_t Width;
+	uint32_t Height;
+	const char *Title;
+} WindowSpecification;
+
+bool Platform_Init(WindowSpecification *spec);
+void Platform_Update();
+void Platform_Shutdown();
+
+bool WindowShouldClose();
+#endif // !
