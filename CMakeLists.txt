@@ -17,6 +17,7 @@ add_executable(
 	Game
 	Source/main.c
 	Source/Platform.c
+	Source/Vector.c
 )
 
 target_link_directories(Game PRIVATE
