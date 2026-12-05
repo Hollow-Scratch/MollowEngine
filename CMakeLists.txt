@@ -15,10 +15,16 @@ add_subdirectory(external/glfw)
 
 add_executable(
 	Game
+	Source/Game.c
+
 	Source/main.c
 	Source/Platform.c
 	Source/Vector.c
+
+	Source/Vulkan/Vulkan.c
 )
+
+find_package(Vulkan REQUIRED)
 
 target_link_directories(Game PRIVATE
 	${CMAKE_SOURCE_DIR}/Source
@@ -26,4 +32,5 @@ target_link_directories(Game PRIVATE
 
 target_link_libraries(Game PRIVATE
 	glfw
+	Vulkan::Vulkan
 )

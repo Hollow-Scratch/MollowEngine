@@ -1,5 +1,6 @@
 #include "Game.h"
 #include "Platform.h"
+#include "Vulkan/Vulkan.h"
 #include <stdint.h>
 
 bool Running = true;
@@ -15,12 +16,14 @@ int main()
 
 	GAME_INIT();
 
+	initVulkan();
+
 	while (Running && !WindowShouldClose()) {
 		Platform_Update();
 		GAME_UPDATE(0.0016);
 	}
-
-	Platform_Shutdown();
 	GAME_SHUTDOWN();
+	cleanVulkan();
+	Platform_Shutdown();
 	return 0;
 }
