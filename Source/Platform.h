@@ -11,6 +11,7 @@ typedef struct WindowSpecification {
 	uint32_t Width;
 	uint32_t Height;
 	const char *Title;
+	bool Fullscreen;
 } WindowSpecification;
 
 bool Platform_Init(WindowSpecification *spec);

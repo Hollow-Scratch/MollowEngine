@@ -14,10 +14,31 @@ bool Platform_Init(WindowSpecification *spec)
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 	glfwWindowHint(GLFW_RESIZABLE, GLFW_FALSE);
 
-	window = glfwCreateWindow(
-		spec->Width, spec->Height, spec->Title, nullptr, nullptr);
+	GLFWmonitor *monitor = nullptr;
+	int width = (int)spec->Width;
+	int height = (int)spec->Height;
+	if (spec->Fullscreen) {
+		monitor = glfwGetPrimaryMonitor();
+		const GLFWvidmode *mode = monitor ? glfwGetVideoMode(monitor) : nullptr;
+		if (!mode) {
+			fprintf(stderr, "Could not read the primary monitor's video mode\n");
+			glfwTerminate();
+			return false;
+		}
+		width = mode->width;
+		height = mode->height;
+		glfwWindowHint(GLFW_RED_BITS, mode->redBits);
+		glfwWindowHint(GLFW_GREEN_BITS, mode->greenBits);
+		glfwWindowHint(GLFW_BLUE_BITS, mode->blueBits);
+		glfwWindowHint(GLFW_REFRESH_RATE, mode->refreshRate);
+	}
+	window = glfwCreateWindow(width, height, spec->Title, monitor, nullptr);
 
-	glfwMakeContextCurrent(window);
+	if (!window) {
+		fprintf(stderr, "Could not create the GLFW window\n");
+		glfwTerminate();
+		return false;
+	}
 
 	return true;
 }
@@ -25,7 +46,6 @@ bool Platform_Init(WindowSpecification *spec)
 void Platform_Update()
 {
 	glfwPollEvents();
-	glfwSwapBuffers(window);
 }
 
 void Platform_Shutdown()
