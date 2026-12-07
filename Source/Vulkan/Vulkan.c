@@ -790,7 +790,8 @@ bool drawVulkan(void)
 		.pSignalSemaphores = &image->renderFinished,
 	};
 	if (!VK_OK(vkResetFences(ctx->device, 1, &frameFence)) ||
-		!VK_OK(vkQueueSubmit(ctx->graphicsQueue, 1, &submit, frameFence))) {
+		!VK_OK(vkQueueSubmit(
+			ctx->graphicsQueue, 1, &submit, frameFence))) {
 		return false;
 	}
 	VkPresentInfoKHR present = {
