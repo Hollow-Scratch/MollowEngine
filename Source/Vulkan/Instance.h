@@ -1,9 +1,11 @@
 #ifndef HOLLOW_VULKAN_INSTANCE_HEADER
 #define HOLLOW_VULKAN_INSTANCE_HEADER
 
-#include "context.h"
+#include "Context.h"
 
-void createInstance(context* ctx);
-void DestroyInstance(context *ctx);
+#include <stdbool.h>
+
+bool Vulkan_CreateInstance(VulkanContext *ctx);
+void Vulkan_DestroyInstance(VulkanContext *ctx);
 
 #endif

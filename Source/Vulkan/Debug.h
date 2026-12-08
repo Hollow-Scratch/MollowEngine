@@ -4,8 +4,9 @@
 #include <stdbool.h>
 #include <vulkan/vulkan.h>
 
-bool vkSucceeded(VkResult result, const char *operation);
+bool Vulkan_ResultSucceeded(VkResult result, const char *operation);
 
-#define VK_OK(call) vkSucceeded((call), #call)
+#define VULKAN_OK(call) Vulkan_ResultSucceeded((call), #call)
+#define VULKAN_COUNT_OF(arr) (sizeof(arr) / sizeof((arr)[0]))
 
 #endif

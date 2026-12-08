@@ -1,10 +1,9 @@
 #ifndef HOLLOW_VULKAN_CONTEXT_HEADER
 #define HOLLOW_VULKAN_CONTEXT_HEADER
 
-#include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan.h>
 
-typedef struct {
+typedef struct VulkanContext {
 	VkInstance instance;
 	VkDebugUtilsMessengerEXT debugMessenger;
 	PFN_vkDestroyDebugUtilsMessengerEXT destroyDebugMessenger;
@@ -14,5 +13,6 @@ typedef struct {
 
 	VkQueue graphicsQueue;
 	VkQueue presentQueue;
-} context;
+} VulkanContext;
+
 #endif

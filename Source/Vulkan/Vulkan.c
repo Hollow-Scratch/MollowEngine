@@ -1,16 +1,18 @@
 #include "Vulkan.h"
+#include "Context.h"
+#include "Debug.h"
+#include "Instance.h"
 #include "../Platform.h"
 #include "../Vector.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "context.h"
-
-static context vulkanContext = {0};
-static context *const ctx = &vulkanContext;
+static VulkanContext vulkanContext = {0};
+static VulkanContext *const ctx = &vulkanContext;
 
 static uint32_t graphicsFamily, presentFamily;
 static VkPipelineLayout pipelineLayout;
@@ -18,12 +20,12 @@ static VkShaderModule vertexShader, fragmentShader;
 static VkFence frameFence;
 static VkSemaphore imageAvailable;
 
-typedef struct SwapchainImage {
+typedef struct VulkanSwapchainImage {
 	VkImageView view;
 	VkFramebuffer framebuffer;
 	VkCommandBuffer commands;
 	VkSemaphore renderFinished;
-} SwapchainImage;
+} VulkanSwapchainImage;
 
 static struct {
 	VkSwapchainKHR handle;
@@ -32,7 +34,7 @@ static struct {
 	VkPipeline pipeline;
 	VkCommandPool commandPool;
 	uint32_t imageCount;
-	SwapchainImage *images;
+	VulkanSwapchainImage *images;
 } swapchain;
 
 static bool framebufferResized;
@@ -43,187 +45,10 @@ static const uint32_t fragmentCode[] = {
 #include "triangle.frag.inc"
 };
 
-static const char *const validationLayers[] = {
-	"VK_LAYER_KHRONOS_validation",
-};
-
-#define COUNTOF(arr) (sizeof(arr) / sizeof((arr)[0]))
-
-#ifdef NDEBUG
-static const bool enableValidationLayers = false;
-#else
-static const bool enableValidationLayers = true;
-#endif
-
-static bool vkSucceeded(VkResult result, const char *operation)
-{
-	if (result != VK_SUCCESS) {
-		fprintf(stderr, "%s failed (VkResult %d)\n", operation, result);
-		return false;
-	}
-	return true;
-}
-
-#define VK_OK(call) vkSucceeded((call), #call)
-
-static bool checkValidationLayerSupport(void)
-{
-	uint32_t layerCount = 0;
-	if (!VK_OK(vkEnumerateInstanceLayerProperties(&layerCount, nullptr)) ||
-		!layerCount) {
-		return false;
-	}
-	VECTOR_AUTO availableLayers = VECTOR_INIT(VkLayerProperties);
-	VECTOR_RESIZE(&availableLayers, layerCount);
-	VkLayerProperties *layers = availableLayers.data;
-	if (!layers ||
-		!VK_OK(vkEnumerateInstanceLayerProperties(
-			&layerCount, layers))) {
-		return false;
-	}
-
-	for (size_t i = 0; i < COUNTOF(validationLayers); ++i) {
-		uint32_t j = 0;
-		while (j < layerCount &&
-			strcmp(layers[j].layerName, validationLayers[i]) != 0) {
-			++j;
-		}
-		if (j == layerCount) {
-			return false;
-		}
-	}
-	return true;
-}
-
-static bool supportsDebugUtils(const char *layer)
-{
-	uint32_t count = 0;
-	if (!VK_OK(vkEnumerateInstanceExtensionProperties(
-		    layer, &count, NULL)) ||
-		!count) {
-		return false;
-	}
-	VECTOR_AUTO extensions = VECTOR_INIT(VkExtensionProperties);
-	VECTOR_RESIZE(&extensions, count);
-	VkExtensionProperties *properties = extensions.data;
-	if (!properties ||
-		!VK_OK(vkEnumerateInstanceExtensionProperties(
-			layer, &count, properties))) {
-		return false;
-	}
-	for (uint32_t i = 0; i < count; ++i) {
-		if (strcmp(properties[i].extensionName,
-			    VK_EXT_DEBUG_UTILS_EXTENSION_NAME) == 0) {
-			return true;
-		}
-	}
-	return false;
-}
-
-static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
-	VkDebugUtilsMessageSeverityFlagBitsEXT severity,
-	VkDebugUtilsMessageTypeFlagsEXT,
-	const VkDebugUtilsMessengerCallbackDataEXT *data, void *)
-{
-	fprintf(stderr, "Vulkan %s: %s\n",
-		severity == VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
-			? "error"
-			: "warning",
-		data->pMessage);
-	return VK_FALSE;
-}
-
-static bool CreateInstance(void)
-{
-	VkApplicationInfo appInfo = {
-		.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
-		.pApplicationName = "Hollow",
-		.applicationVersion = VK_MAKE_VERSION(1, 0, 0),
-		.pEngineName = "HollowFramework",
-		.engineVersion = VK_MAKE_VERSION(1, 0, 0),
-		.apiVersion = VK_API_VERSION_1_0,
-	};
-
-	uint32_t glfwExtensionCount = 0;
-	const char **glfwExtensions =
-		glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-	if (!glfwExtensions) {
-		fprintf(stderr,
-			"GLFW could not find Vulkan surface extensions\n");
-		return false;
-	}
-	bool useLayers =
-		enableValidationLayers && checkValidationLayerSupport();
-	if (enableValidationLayers && !useLayers) {
-		fprintf(stderr, "Vulkan validation layer unavailable\n");
-	}
-
-	VkInstanceCreateInfo InstanceInfo = {
-		.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
-		.pApplicationInfo = &appInfo,
-		.enabledLayerCount =
-			useLayers ? (uint32_t)COUNTOF(validationLayers) : 0,
-		.ppEnabledLayerNames = useLayers ? validationLayers : NULL,
-		.enabledExtensionCount = glfwExtensionCount,
-		.ppEnabledExtensionNames = glfwExtensions,
-	};
-
-	VkDebugUtilsMessengerCreateInfoEXT debugInfo = {
-		.sType =
-			VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
-		.messageSeverity =
-			VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT |
-			VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
-		.messageType = VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT |
-			VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT |
-			VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,
-		.pfnUserCallback = debugCallback,
-	};
-	const char *extensions[glfwExtensionCount + 1];
-	bool useDebugUtils = useLayers &&
-		(supportsDebugUtils(NULL) ||
-			supportsDebugUtils(validationLayers[0]));
-	if (useDebugUtils) {
-		memcpy(extensions, glfwExtensions,
-			glfwExtensionCount * sizeof(*extensions));
-		extensions[glfwExtensionCount] =
-			VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
-		InstanceInfo.enabledExtensionCount++;
-		InstanceInfo.ppEnabledExtensionNames = extensions;
-		InstanceInfo.pNext = &debugInfo;
-	} else if (useLayers) {
-		fprintf(stderr, "VK_EXT_debug_utils unavailable\n");
-	}
-
-	if (!VK_OK(vkCreateInstance(&InstanceInfo, NULL, &ctx->instance))) {
-		ctx->instance = VK_NULL_HANDLE;
-		return false;
-	}
-	if (useDebugUtils) {
-		PFN_vkCreateDebugUtilsMessengerEXT createDebugMessenger =
-			(PFN_vkCreateDebugUtilsMessengerEXT)
-				vkGetInstanceProcAddr(ctx->instance,
-					"vkCreateDebugUtilsMessengerEXT");
-		ctx->destroyDebugMessenger =
-			(PFN_vkDestroyDebugUtilsMessengerEXT)
-				vkGetInstanceProcAddr(ctx->instance,
-					"vkDestroyDebugUtilsMessengerEXT");
-		if (!createDebugMessenger || !ctx->destroyDebugMessenger) {
-			fprintf(stderr,
-				"Vulkan debug messenger functions "
-				"unavailable\n");
-		} else if (!VK_OK(createDebugMessenger(ctx->instance,
-				   &debugInfo, NULL, &ctx->debugMessenger))) {
-			ctx->debugMessenger = VK_NULL_HANDLE;
-		}
-	}
-	return true;
-}
-
 static bool supportsSwapchain(VkPhysicalDevice candidate)
 {
 	uint32_t count = 0;
-	if (!VK_OK(vkEnumerateDeviceExtensionProperties(
+	if (!VULKAN_OK(vkEnumerateDeviceExtensionProperties(
 		    candidate, NULL, &count, NULL)) ||
 		!count) {
 		return false;
@@ -232,7 +57,7 @@ static bool supportsSwapchain(VkPhysicalDevice candidate)
 	VECTOR_RESIZE(&extensions, count);
 	VkExtensionProperties *properties = extensions.data;
 	if (!properties ||
-		!VK_OK(vkEnumerateDeviceExtensionProperties(
+		!VULKAN_OK(vkEnumerateDeviceExtensionProperties(
 			candidate, NULL, &count, properties))) {
 		return false;
 	}
@@ -259,7 +84,7 @@ static bool findQueueFamilies(VkPhysicalDevice candidate)
 	graphicsFamily = presentFamily = UINT32_MAX;
 	for (uint32_t i = 0; i < count; ++i) {
 		VkBool32 present = VK_FALSE;
-		if (!VK_OK(vkGetPhysicalDeviceSurfaceSupportKHR(
+		if (!VULKAN_OK(vkGetPhysicalDeviceSurfaceSupportKHR(
 			    candidate, i, ctx->surface, &present))) {
 			return false;
 		}
@@ -282,7 +107,7 @@ static bool findQueueFamilies(VkPhysicalDevice candidate)
 static bool createDevice(void)
 {
 	uint32_t count = 0;
-	if (!VK_OK(vkEnumeratePhysicalDevices(ctx->instance, &count, NULL)) ||
+	if (!VULKAN_OK(vkEnumeratePhysicalDevices(ctx->instance, &count, NULL)) ||
 		!count) {
 		fprintf(stderr, "No Vulkan physical device available\n");
 		return false;
@@ -291,7 +116,7 @@ static bool createDevice(void)
 	VECTOR_RESIZE(&devices, count);
 	VkPhysicalDevice *candidates = devices.data;
 	if (!candidates ||
-		!VK_OK(vkEnumeratePhysicalDevices(
+		!VULKAN_OK(vkEnumeratePhysicalDevices(
 			ctx->instance, &count, candidates))) {
 		return false;
 	}
@@ -327,7 +152,7 @@ static bool createDevice(void)
 		.enabledExtensionCount = 1,
 		.ppEnabledExtensionNames = &extension,
 	};
-	if (!VK_OK(vkCreateDevice(
+	if (!VULKAN_OK(vkCreateDevice(
 		    ctx->physicalDevice, &info, NULL, &ctx->device))) {
 		return false;
 	}
@@ -344,7 +169,7 @@ static bool createShader(
 		.codeSize = size,
 		.pCode = code,
 	};
-	return VK_OK(vkCreateShaderModule(ctx->device, &info, NULL, shader));
+	return VULKAN_OK(vkCreateShaderModule(ctx->device, &info, NULL, shader));
 }
 
 static bool createRenderPass(VkFormat format)
@@ -382,7 +207,7 @@ static bool createRenderPass(VkFormat format)
 		.dependencyCount = 1,
 		.pDependencies = &dependency,
 	};
-	return VK_OK(vkCreateRenderPass(
+	return VULKAN_OK(vkCreateRenderPass(
 		ctx->device, &info, NULL, &swapchain.renderPass));
 }
 
@@ -445,7 +270,7 @@ static bool createPipeline(void)
 	};
 	VkGraphicsPipelineCreateInfo info = {
 		.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-		.stageCount = COUNTOF(stages),
+		.stageCount = VULKAN_COUNT_OF(stages),
 		.pStages = stages,
 		.pVertexInputState = &vertexInput,
 		.pInputAssemblyState = &assembly,
@@ -456,11 +281,11 @@ static bool createPipeline(void)
 		.layout = pipelineLayout,
 		.renderPass = swapchain.renderPass,
 	};
-	return VK_OK(vkCreateGraphicsPipelines(ctx->device, VK_NULL_HANDLE, 1,
+	return VULKAN_OK(vkCreateGraphicsPipelines(ctx->device, VK_NULL_HANDLE, 1,
 		&info, NULL, &swapchain.pipeline));
 }
 
-static bool recordTriangle(SwapchainImage *image)
+static bool recordTriangle(VulkanSwapchainImage *image)
 {
 	VkCommandBufferAllocateInfo allocate = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -468,13 +293,13 @@ static bool recordTriangle(SwapchainImage *image)
 		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
 		.commandBufferCount = 1,
 	};
-	if (!VK_OK(vkAllocateCommandBuffers(
+	if (!VULKAN_OK(vkAllocateCommandBuffers(
 		    ctx->device, &allocate, &image->commands))) {
 		return false;
 	}
 	VkCommandBufferBeginInfo begin = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
-	if (!VK_OK(vkBeginCommandBuffer(image->commands, &begin))) {
+	if (!VULKAN_OK(vkBeginCommandBuffer(image->commands, &begin))) {
 		return false;
 	}
 	VkClearValue clear = {.color.float32 = {0.018f, 0.025f, 0.04f, 1.0f}};
@@ -492,10 +317,11 @@ static bool recordTriangle(SwapchainImage *image)
 		swapchain.pipeline);
 	vkCmdDraw(image->commands, 3, 1, 0, 0);
 	vkCmdEndRenderPass(image->commands);
-	return VK_OK(vkEndCommandBuffer(image->commands));
+	return VULKAN_OK(vkEndCommandBuffer(image->commands));
 }
 
-static bool prepareImage(SwapchainImage *image, VkImage handle, VkFormat format)
+static bool prepareImage(
+	VulkanSwapchainImage *image, VkImage handle, VkFormat format)
 {
 	VkImageViewCreateInfo view = {
 		.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -509,7 +335,7 @@ static bool prepareImage(SwapchainImage *image, VkImage handle, VkFormat format)
 				.layerCount = 1,
 			},
 	};
-	if (!VK_OK(vkCreateImageView(ctx->device, &view, NULL, &image->view))) {
+	if (!VULKAN_OK(vkCreateImageView(ctx->device, &view, NULL, &image->view))) {
 		return false;
 	}
 	VkFramebufferCreateInfo framebuffer = {
@@ -523,9 +349,9 @@ static bool prepareImage(SwapchainImage *image, VkImage handle, VkFormat format)
 	};
 	VkSemaphoreCreateInfo semaphore = {
 		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-	return VK_OK(vkCreateFramebuffer(
+	return VULKAN_OK(vkCreateFramebuffer(
 		       ctx->device, &framebuffer, NULL, &image->framebuffer)) &&
-		VK_OK(vkCreateSemaphore(ctx->device, &semaphore, NULL,
+		VULKAN_OK(vkCreateSemaphore(ctx->device, &semaphore, NULL,
 			&image->renderFinished)) &&
 		recordTriangle(image);
 }
@@ -533,7 +359,7 @@ static bool prepareImage(SwapchainImage *image, VkImage handle, VkFormat format)
 static bool prepareSwapchainImages(VkFormat format)
 {
 	uint32_t count = 0;
-	if (!VK_OK(vkGetSwapchainImagesKHR(
+	if (!VULKAN_OK(vkGetSwapchainImagesKHR(
 		    ctx->device, swapchain.handle, &count, NULL)) ||
 		!count) {
 		return false;
@@ -542,7 +368,7 @@ static bool prepareSwapchainImages(VkFormat format)
 	VECTOR_RESIZE(&handles, count);
 	VkImage *images = handles.data;
 	if (!images ||
-		!VK_OK(vkGetSwapchainImagesKHR(
+		!VULKAN_OK(vkGetSwapchainImagesKHR(
 			ctx->device, swapchain.handle, &count, images))) {
 		return false;
 	}
@@ -563,7 +389,7 @@ static void destroySwapchain(void)
 {
 	vkDestroyCommandPool(ctx->device, swapchain.commandPool, NULL);
 	for (uint32_t i = 0; i < swapchain.imageCount; ++i) {
-		SwapchainImage *image = &swapchain.images[i];
+		VulkanSwapchainImage *image = &swapchain.images[i];
 		vkDestroySemaphore(ctx->device, image->renderFinished, NULL);
 		vkDestroyFramebuffer(ctx->device, image->framebuffer, NULL);
 		vkDestroyImageView(ctx->device, image->view, NULL);
@@ -578,7 +404,7 @@ static void destroySwapchain(void)
 static bool chooseSurfaceFormat(VkSurfaceFormatKHR *format)
 {
 	uint32_t count = 0;
-	if (!VK_OK(vkGetPhysicalDeviceSurfaceFormatsKHR(
+	if (!VULKAN_OK(vkGetPhysicalDeviceSurfaceFormatsKHR(
 		    ctx->physicalDevice, ctx->surface, &count, NULL)) ||
 		!count) {
 		return false;
@@ -587,7 +413,7 @@ static bool chooseSurfaceFormat(VkSurfaceFormatKHR *format)
 	VECTOR_RESIZE(&formats, count);
 	VkSurfaceFormatKHR *available = formats.data;
 	if (!available ||
-		!VK_OK(vkGetPhysicalDeviceSurfaceFormatsKHR(ctx->physicalDevice,
+		!VULKAN_OK(vkGetPhysicalDeviceSurfaceFormatsKHR(ctx->physicalDevice,
 			ctx->surface, &count, available))) {
 		return false;
 	}
@@ -617,7 +443,7 @@ static uint32_t clampExtent(uint32_t size, uint32_t min, uint32_t max)
 static bool recreateSwapchain(void)
 {
 	VkSurfaceCapabilitiesKHR caps;
-	if (!VK_OK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
+	if (!VULKAN_OK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
 		    ctx->physicalDevice, ctx->surface, &caps))) {
 		return false;
 	}
@@ -633,7 +459,7 @@ static bool recreateSwapchain(void)
 		return true;
 	}
 	if (swapchain.handle) {
-		if (!VK_OK(vkDeviceWaitIdle(ctx->device))) {
+		if (!VULKAN_OK(vkDeviceWaitIdle(ctx->device))) {
 			return false;
 		}
 		destroySwapchain();
@@ -680,14 +506,14 @@ static bool recreateSwapchain(void)
 	if (result == VK_ERROR_OUT_OF_DATE_KHR) {
 		return true;
 	}
-	if (!vkSucceeded(result, "vkCreateSwapchainKHR")) {
+	if (!Vulkan_ResultSucceeded(result, "vkCreateSwapchainKHR")) {
 		return false;
 	}
 	VkCommandPoolCreateInfo pool = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
 		.queueFamilyIndex = graphicsFamily,
 	};
-	if (!VK_OK(vkCreateCommandPool(
+	if (!VULKAN_OK(vkCreateCommandPool(
 		    ctx->device, &pool, NULL, &swapchain.commandPool)) ||
 		!createRenderPass(format.format) || !createPipeline() ||
 		!prepareSwapchainImages(format.format)) {
@@ -706,10 +532,10 @@ static void framebufferSizeChanged(
 	framebufferResized = true;
 }
 
-bool initVulkan(void)
+bool Vulkan_Init(void)
 {
-	if (!CreateInstance() ||
-		!VK_OK(glfwCreateWindowSurface(
+	if (!Vulkan_CreateInstance(ctx) ||
+		!VULKAN_OK(glfwCreateWindowSurface(
 			ctx->instance, window, NULL, &ctx->surface)) ||
 		!createDevice()) {
 		return false;
@@ -725,10 +551,10 @@ bool initVulkan(void)
 	if (!createShader(vertexCode, sizeof(vertexCode), &vertexShader) ||
 		!createShader(
 			fragmentCode, sizeof(fragmentCode), &fragmentShader) ||
-		!VK_OK(vkCreatePipelineLayout(
+		!VULKAN_OK(vkCreatePipelineLayout(
 			ctx->device, &layout, NULL, &pipelineLayout)) ||
-		!VK_OK(vkCreateFence(ctx->device, &fence, NULL, &frameFence)) ||
-		!VK_OK(vkCreateSemaphore(
+		!VULKAN_OK(vkCreateFence(ctx->device, &fence, NULL, &frameFence)) ||
+		!VULKAN_OK(vkCreateSemaphore(
 			ctx->device, &semaphore, NULL, &imageAvailable))) {
 		return false;
 	}
@@ -737,12 +563,12 @@ bool initVulkan(void)
 	return recreateSwapchain();
 }
 
-bool drawVulkan(void)
+bool Vulkan_Draw(void)
 {
 	if (framebufferResized) {
 		return recreateSwapchain();
 	}
-	if (!VK_OK(vkWaitForFences(
+	if (!VULKAN_OK(vkWaitForFences(
 		    ctx->device, 1, &frameFence, VK_TRUE, UINT64_MAX))) {
 		return false;
 	}
@@ -759,13 +585,13 @@ bool drawVulkan(void)
 		return true;
 	}
 	if (acquire != VK_SUBOPTIMAL_KHR &&
-		!vkSucceeded(acquire, "vkAcquireNextImageKHR")) {
+		!Vulkan_ResultSucceeded(acquire, "vkAcquireNextImageKHR")) {
 		return false;
 	}
 
 	// Reacquiring this image also makes its presentation semaphore safe to
 	// reuse.
-	SwapchainImage *image = &swapchain.images[index];
+	VulkanSwapchainImage *image = &swapchain.images[index];
 	VkPipelineStageFlags waitStage =
 		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 	VkSubmitInfo submit = {
@@ -778,8 +604,8 @@ bool drawVulkan(void)
 		.signalSemaphoreCount = 1,
 		.pSignalSemaphores = &image->renderFinished,
 	};
-	if (!VK_OK(vkResetFences(ctx->device, 1, &frameFence)) ||
-		!VK_OK(vkQueueSubmit(
+	if (!VULKAN_OK(vkResetFences(ctx->device, 1, &frameFence)) ||
+		!VULKAN_OK(vkQueueSubmit(
 			ctx->graphicsQueue, 1, &submit, frameFence))) {
 		return false;
 	}
@@ -793,7 +619,7 @@ bool drawVulkan(void)
 	};
 	VkResult result = vkQueuePresentKHR(ctx->presentQueue, &present);
 	if (result != VK_ERROR_OUT_OF_DATE_KHR && result != VK_SUBOPTIMAL_KHR &&
-		!vkSucceeded(result, "vkQueuePresentKHR")) {
+		!Vulkan_ResultSucceeded(result, "vkQueuePresentKHR")) {
 		return false;
 	}
 	if (acquire == VK_SUBOPTIMAL_KHR || result != VK_SUCCESS) {
@@ -802,7 +628,7 @@ bool drawVulkan(void)
 	return true;
 }
 
-void cleanVulkan(void)
+void Vulkan_Shutdown(void)
 {
 	if (ctx->device) {
 		vkDeviceWaitIdle(ctx->device);
@@ -820,11 +646,7 @@ void cleanVulkan(void)
 	}
 	if (ctx->instance != VK_NULL_HANDLE) {
 		vkDestroySurfaceKHR(ctx->instance, ctx->surface, NULL);
-		if (ctx->debugMessenger) {
-			ctx->destroyDebugMessenger(
-				ctx->instance, ctx->debugMessenger, NULL);
-		}
-		vkDestroyInstance(ctx->instance, NULL);
+		Vulkan_DestroyInstance(ctx);
 	}
-	*ctx = (context){0};
+	*ctx = (VulkanContext){0};
 }

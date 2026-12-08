@@ -15,15 +15,15 @@ int main()
 
 	GAME_INIT();
 
-	bool renderOk = initVulkan();
+	bool renderOk = Vulkan_Init();
 
 	while (renderOk && Running && !WindowShouldClose()) {
 		Platform_Update();
 		GAME_UPDATE(0.0016);
-		renderOk = drawVulkan();
+		renderOk = Vulkan_Draw();
 	}
 	GAME_SHUTDOWN();
-	cleanVulkan();
+	Vulkan_Shutdown();
 	Platform_Shutdown();
 	return renderOk ? 0 : -1;
 }
