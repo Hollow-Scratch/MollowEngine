@@ -68,3 +68,5 @@ desktop.ini
 .env
 .env.*
 *.log
+
+.clice

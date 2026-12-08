@@ -6,19 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <vulkan/vulkan_core.h>
 
-typedef struct {
-	VkInstance instance;
-	VkDebugUtilsMessengerEXT debugMessenger;
-	PFN_vkDestroyDebugUtilsMessengerEXT destroyDebugMessenger;
-	VkSurfaceKHR surface;
-	VkPhysicalDevice physicalDevice;
-	VkDevice device;
-
-	VkQueue graphicsQueue;
-	VkQueue presentQueue;
-} context;
+#include "context.h"
 
 static context vulkanContext = {0};
 static context *const ctx = &vulkanContext;
