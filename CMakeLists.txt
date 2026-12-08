@@ -25,6 +25,7 @@ add_executable(
 	Source/Vulkan/Instance.c
 	Source/Vulkan/ValidationLayer.c
 	Source/Vulkan/Device.c
+	Source/Vulkan/Debug.c
 )
 
 find_package(Vulkan REQUIRED)

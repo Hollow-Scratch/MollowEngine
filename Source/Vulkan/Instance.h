@@ -4,6 +4,6 @@
 #include "context.h"
 
 void createInstance(context* ctx);
-void createDestroy(context* ctx);
+void DestroyInstance(context *ctx);
 
 #endif
