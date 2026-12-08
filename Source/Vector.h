@@ -9,13 +9,11 @@ typedef struct vector {
 	size_t lenght, capacity, element_size;
 } vector;
 
-void vector_append(vector *vec, const void *value);
+bool vector_append(vector *vec, const void *value);
 void vector_pop(vector *vec, void *out_value);
 void vector_free(vector *vec);
 bool vector_resize(vector *vec, size_t new_capacity);
 void *vector_get(vector *vec, size_t index);
-
-#define VECTOR_AUTO __attribute__((cleanup(vector_free))) vector
 
 #define VECTOR_INIT(type)                                                      \
 	(vector)                                                               \

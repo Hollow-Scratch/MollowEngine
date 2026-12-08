@@ -3,13 +3,13 @@
 #include "Debug.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *const requiredExtension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
 
 static bool checkDeviceExtension(VkPhysicalDevice device, bool *supported)
 {
-	VECTOR_AUTO extensions = VECTOR_INIT(VkExtensionProperties);
 	uint32_t count;
 	VkResult result;
 	*supported = false;
@@ -21,28 +21,28 @@ static bool checkDeviceExtension(VkPhysicalDevice device, bool *supported)
 		if (!count) {
 			return true;
 		}
-		if (!VECTOR_RESIZE(&extensions, count)) {
+		VkExtensionProperties *properties =
+			calloc(count, sizeof(*properties));
+		if (!properties) {
 			fprintf(stderr,
 				"Could not allocate device extension list\n");
 			return false;
 		}
 		result = vkEnumerateDeviceExtensionProperties(
-			device, nullptr, &count, extensions.data);
-	} while (result == VK_INCOMPLETE);
-	if (!Vulkan_ResultSucceeded(
-		    result, "vkEnumerateDeviceExtensionProperties")) {
-		return false;
-	}
-
-	const VkExtensionProperties *properties = extensions.data;
-	for (uint32_t i = 0; i < count; ++i) {
-		if (strcmp(properties[i].extensionName, requiredExtension) ==
-			0) {
-			*supported = true;
-			break;
+			device, nullptr, &count, properties);
+		if (result == VK_SUCCESS) {
+			for (uint32_t i = 0; i < count; ++i) {
+				if (strcmp(properties[i].extensionName,
+					    requiredExtension) == 0) {
+					*supported = true;
+					break;
+				}
+			}
 		}
-	}
-	return true;
+		free(properties);
+	} while (result == VK_INCOMPLETE);
+	return Vulkan_ResultSucceeded(
+		result, "vkEnumerateDeviceExtensionProperties");
 }
 
 static bool findQueueFamilies(VkPhysicalDevice device, VkSurfaceKHR surface,
@@ -57,14 +57,14 @@ static bool findQueueFamilies(VkPhysicalDevice device, VkSurfaceKHR surface,
 	if (!count) {
 		return true;
 	}
-	VECTOR_AUTO families = VECTOR_INIT(VkQueueFamilyProperties);
-	if (!VECTOR_RESIZE(&families, count)) {
+	VkQueueFamilyProperties *properties =
+		calloc(count, sizeof(*properties));
+	if (!properties) {
 		fprintf(stderr, "Could not allocate Vulkan queue families\n");
 		return false;
 	}
-	vkGetPhysicalDeviceQueueFamilyProperties(device, &count, families.data);
+	vkGetPhysicalDeviceQueueFamilyProperties(device, &count, properties);
 
-	const VkQueueFamilyProperties *properties = families.data;
 	for (uint32_t i = 0; i < count; ++i) {
 		if (!properties[i].queueCount) {
 			continue;
@@ -74,6 +74,7 @@ static bool findQueueFamilies(VkPhysicalDevice device, VkSurfaceKHR surface,
 		VkBool32 present = VK_FALSE;
 		if (!VULKAN_OK(vkGetPhysicalDeviceSurfaceSupportKHR(
 			    device, i, surface, &present))) {
+			free(properties);
 			return false;
 		}
 		if (graphics) {
@@ -86,6 +87,7 @@ static bool findQueueFamilies(VkPhysicalDevice device, VkSurfaceKHR surface,
 			break;
 		}
 	}
+	free(properties);
 	return true;
 }
 
@@ -95,56 +97,60 @@ bool Vulkan_SelectPhysicalDevice(VulkanContext *ctx)
 		ctx->surface == VK_NULL_HANDLE) {
 		return false;
 	}
-	VECTOR_AUTO devices = VECTOR_INIT(VkPhysicalDevice);
+	vector devices = VECTOR_INIT(VkPhysicalDevice);
+	bool selected = false;
 	uint32_t count;
 	VkResult result;
 	do {
 		if (!VULKAN_OK(vkEnumeratePhysicalDevices(
 			    ctx->instance, &count, nullptr))) {
-			return false;
+			goto done;
 		}
 		if (!count) {
 			fprintf(stderr,
 				"No Vulkan physical device available\n");
-			return false;
+			goto done;
 		}
-		if (!VECTOR_RESIZE(&devices, count)) {
+		if (!vector_resize(&devices, count)) {
 			fprintf(stderr,
 				"Could not allocate physical device list\n");
-			return false;
+			goto done;
 		}
 		result = vkEnumeratePhysicalDevices(
 			ctx->instance, &count, devices.data);
 	} while (result == VK_INCOMPLETE);
 	if (!Vulkan_ResultSucceeded(result, "vkEnumeratePhysicalDevices")) {
-		return false;
+		goto done;
 	}
 
 	const VkPhysicalDevice *candidates = devices.data;
 	for (uint32_t i = 0; i < count; ++i) {
 		bool supported;
 		if (!checkDeviceExtension(candidates[i], &supported)) {
-			return false;
+			goto done;
 		}
 		if (!supported) {
 			continue;
 		}
 		QueueFamilyIndices indices;
 		if (!findQueueFamilies(candidates[i], ctx->surface, &indices)) {
-			return false;
+			goto done;
 		}
 		if (indices.graphics != UINT32_MAX &&
 			indices.present != UINT32_MAX) {
 			ctx->physicalDevice = candidates[i];
 			ctx->queueFamilies = indices;
-			return true;
+			selected = true;
+			goto done;
 		}
 	}
 	fprintf(stderr,
 		"No Vulkan device supports %s, graphics and presentation to "
 		"this window\n",
 		requiredExtension);
-	return false;
+done:
+	vector_free(&devices);
+	return selected;
 }
 
 bool Vulkan_CreateLogicalDevice(VulkanContext *ctx)
@@ -163,15 +169,12 @@ bool Vulkan_CreateLogicalDevice(VulkanContext *ctx)
 		queues[1].queueFamilyIndex = indices.present;
 		queueCount = 2;
 	}
-	// The triangle shaders and pipeline require no optional core features.
-	const VkPhysicalDeviceFeatures features = {};
 	VkDeviceCreateInfo info = {
 		.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
 		.queueCreateInfoCount = queueCount,
 		.pQueueCreateInfos = queues,
 		.enabledExtensionCount = 1,
 		.ppEnabledExtensionNames = &requiredExtension,
-		.pEnabledFeatures = &features,
 	};
 	VkDevice device;
 	if (!VULKAN_OK(vkCreateDevice(

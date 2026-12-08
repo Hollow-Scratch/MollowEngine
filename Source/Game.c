@@ -4,7 +4,7 @@ void GAME_INIT()
 {
 }
 
-void GAME_UPDATE(double dt)
+void GAME_UPDATE(double)
 {
 }
 

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.21)
 
 project(
 	HOLLOW
@@ -25,6 +25,7 @@ add_executable(
 	Source/Vulkan/Instance.c
 	Source/Vulkan/Surface.c
 	Source/Vulkan/Swapchain.c
+	Source/Vulkan/image_view.c
 	Source/Vulkan/ValidationLayer.c
 	Source/Vulkan/Device.c
 	Source/Vulkan/Debug.c

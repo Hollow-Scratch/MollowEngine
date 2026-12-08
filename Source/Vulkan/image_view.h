@@ -3,7 +3,8 @@
 
 #include "Context.h"
 
-bool Vulkan_createImageViews(VulkanContext* ctx);
-void Vulkan_DestroyImageViews(VulkanContext *ctx);
+VkResult Vulkan_CreateImageViews(VkDevice device, VulkanSwapchain *swapchain,
+	uint32_t count, const VkImage *handles);
+void Vulkan_DestroyImageViews(VkDevice device, VulkanSwapchain *swapchain);
 
 #endif

@@ -8,9 +8,9 @@
 void Vulkan_InitValidationLayers(VkInstanceCreateInfo *createInfo);
 bool Vulkan_CheckDebugUtilsSupport(void);
 void Vulkan_PopulateDebugMessengerCreateInfo(
-    VkDebugUtilsMessengerCreateInfoEXT *createInfo);
+	VkDebugUtilsMessengerCreateInfoEXT *createInfo);
 bool Vulkan_CreateDebugMessenger(VulkanContext *ctx,
-    const VkDebugUtilsMessengerCreateInfoEXT *createInfo);
+	const VkDebugUtilsMessengerCreateInfoEXT *createInfo);
 void Vulkan_DestroyDebugMessenger(VulkanContext *ctx);
 
 #endif

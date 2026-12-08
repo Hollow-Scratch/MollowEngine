@@ -8,8 +8,8 @@
 #include "Swapchain.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-#include <stdlib.h>
 
 static VulkanContext vulkanContext;
 static VulkanContext *const ctx = &vulkanContext;
@@ -18,21 +18,6 @@ static VkPipelineLayout pipelineLayout;
 static VkShaderModule vertexShader, fragmentShader;
 static VkFence frameFence;
 static VkSemaphore imageAvailable;
-
-typedef struct VulkanSwapchainImage {
-	VkImageView view;
-	VkFramebuffer framebuffer;
-	VkCommandBuffer commands;
-	VkSemaphore renderFinished;
-} VulkanSwapchainImage;
-
-static struct {
-	VkRenderPass renderPass;
-	VkPipeline pipeline;
-	VkCommandPool commandPool;
-	uint32_t imageCount;
-	VulkanSwapchainImage *images;
-} renderResources;
 
 static bool framebufferResized;
 static const uint32_t vertexCode[] = {
@@ -50,8 +35,12 @@ static bool createShader(
 		.codeSize = size,
 		.pCode = code,
 	};
-	return VULKAN_OK(
-		vkCreateShaderModule(ctx->device, &info, nullptr, shader));
+	if (!VULKAN_OK(vkCreateShaderModule(
+		    ctx->device, &info, nullptr, shader))) {
+		*shader = VK_NULL_HANDLE;
+		return false;
+	}
+	return true;
 }
 
 static bool createRenderPass(VkFormat format)
@@ -89,8 +78,12 @@ static bool createRenderPass(VkFormat format)
 		.dependencyCount = 1,
 		.pDependencies = &dependency,
 	};
-	return VULKAN_OK(vkCreateRenderPass(
-		ctx->device, &info, nullptr, &renderResources.renderPass));
+	if (!VULKAN_OK(vkCreateRenderPass(
+		    ctx->device, &info, nullptr, &ctx->swapchain.renderPass))) {
+		ctx->swapchain.renderPass = VK_NULL_HANDLE;
+		return false;
+	}
+	return true;
 }
 
 static bool createPipeline(void)
@@ -161,17 +154,17 @@ static bool createPipeline(void)
 		.pMultisampleState = &samples,
 		.pColorBlendState = &blend,
 		.layout = pipelineLayout,
-		.renderPass = renderResources.renderPass,
+		.renderPass = ctx->swapchain.renderPass,
 	};
 	return VULKAN_OK(vkCreateGraphicsPipelines(ctx->device, VK_NULL_HANDLE,
-		1, &info, nullptr, &renderResources.pipeline));
+		1, &info, nullptr, &ctx->swapchain.pipeline));
 }
 
 static bool recordTriangle(VulkanSwapchainImage *image)
 {
 	VkCommandBufferAllocateInfo allocate = {
 		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-		.commandPool = renderResources.commandPool,
+		.commandPool = ctx->swapchain.commandPool,
 		.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY,
 		.commandBufferCount = 1,
 	};
@@ -187,7 +180,7 @@ static bool recordTriangle(VulkanSwapchainImage *image)
 	VkClearValue clear = {.color.float32 = {0.018f, 0.025f, 0.04f, 1.0f}};
 	VkRenderPassBeginInfo pass = {
 		.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
-		.renderPass = renderResources.renderPass,
+		.renderPass = ctx->swapchain.renderPass,
 		.framebuffer = image->framebuffer,
 		.renderArea.extent = ctx->swapchain.extent,
 		.clearValueCount = 1,
@@ -196,34 +189,17 @@ static bool recordTriangle(VulkanSwapchainImage *image)
 	vkCmdBeginRenderPass(
 		image->commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
 	vkCmdBindPipeline(image->commands, VK_PIPELINE_BIND_POINT_GRAPHICS,
-		renderResources.pipeline);
+		ctx->swapchain.pipeline);
 	vkCmdDraw(image->commands, 3, 1, 0, 0);
 	vkCmdEndRenderPass(image->commands);
 	return VULKAN_OK(vkEndCommandBuffer(image->commands));
 }
 
-static bool prepareImage(
-	VulkanSwapchainImage *image, VkImage handle, VkFormat format)
+static bool prepareImage(VulkanSwapchainImage *image)
 {
-	VkImageViewCreateInfo view = {
-		.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-		.image = handle,
-		.viewType = VK_IMAGE_VIEW_TYPE_2D,
-		.format = format,
-		.subresourceRange =
-			{
-				.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-				.levelCount = 1,
-				.layerCount = 1,
-			},
-	};
-	if (!VULKAN_OK(vkCreateImageView(
-		    ctx->device, &view, nullptr, &image->view))) {
-		return false;
-	}
 	VkFramebufferCreateInfo framebuffer = {
 		.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
-		.renderPass = renderResources.renderPass,
+		.renderPass = ctx->swapchain.renderPass,
 		.attachmentCount = 1,
 		.pAttachments = &image->view,
 		.width = ctx->swapchain.extent.width,
@@ -232,45 +208,17 @@ static bool prepareImage(
 	};
 	VkSemaphoreCreateInfo semaphore = {
 		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-	return VULKAN_OK(vkCreateFramebuffer(ctx->device, &framebuffer, nullptr,
-		       &image->framebuffer)) &&
-		VULKAN_OK(vkCreateSemaphore(ctx->device, &semaphore, nullptr,
-			&image->renderFinished)) &&
-		recordTriangle(image);
-}
-
-static bool prepareSwapchainImages(void)
-{
-	const uint32_t count = ctx->swapchain.imageCount;
-	renderResources.images = calloc(count, sizeof(*renderResources.images));
-	if (!renderResources.images) {
+	if (!VULKAN_OK(vkCreateFramebuffer(
+		    ctx->device, &framebuffer, nullptr, &image->framebuffer))) {
+		image->framebuffer = VK_NULL_HANDLE;
 		return false;
 	}
-	renderResources.imageCount = count;
-	for (uint32_t i = 0; i < count; ++i) {
-		if (!prepareImage(&renderResources.images[i],
-			    ctx->swapchain.images[i],
-			    ctx->swapchain.imageFormat)) {
-			return false;
-		}
+	if (!VULKAN_OK(vkCreateSemaphore(ctx->device, &semaphore, nullptr,
+		    &image->renderFinished))) {
+		image->renderFinished = VK_NULL_HANDLE;
+		return false;
 	}
-	return true;
-}
-
-static void destroySwapchainResources(void)
-{
-	vkDestroyCommandPool(ctx->device, renderResources.commandPool, nullptr);
-	for (uint32_t i = 0; i < renderResources.imageCount; ++i) {
-		VulkanSwapchainImage *image = &renderResources.images[i];
-		vkDestroySemaphore(ctx->device, image->renderFinished, nullptr);
-		vkDestroyFramebuffer(ctx->device, image->framebuffer, nullptr);
-		vkDestroyImageView(ctx->device, image->view, nullptr);
-	}
-	free(renderResources.images);
-	vkDestroyPipeline(ctx->device, renderResources.pipeline, nullptr);
-	vkDestroyRenderPass(ctx->device, renderResources.renderPass, nullptr);
-	renderResources = (typeof(renderResources)){};
-	Vulkan_DestroySwapchain(ctx);
+	return recordTriangle(image);
 }
 
 static bool recreateSwapchain(void)
@@ -279,7 +227,7 @@ static bool recreateSwapchain(void)
 		if (!VULKAN_OK(vkDeviceWaitIdle(ctx->device))) {
 			return false;
 		}
-		destroySwapchainResources();
+		Vulkan_DestroySwapchain(ctx);
 	}
 	int width, height;
 	glfwGetFramebufferSize(window, &width, &height);
@@ -305,13 +253,25 @@ static bool recreateSwapchain(void)
 		.queueFamilyIndex = ctx->queueFamilies.graphics,
 	};
 	if (!VULKAN_OK(vkCreateCommandPool(ctx->device, &pool, nullptr,
-		    &renderResources.commandPool)) ||
-		!createRenderPass(ctx->swapchain.imageFormat) ||
-		!createPipeline() || !prepareSwapchainImages()) {
-		return false;
+		    &ctx->swapchain.commandPool))) {
+		ctx->swapchain.commandPool = VK_NULL_HANDLE;
+		goto fail;
+	}
+	if (!createRenderPass(ctx->swapchain.imageFormat) ||
+		!createPipeline()) {
+		goto fail;
+	}
+	for (uint32_t i = 0; i < ctx->swapchain.imageCount; ++i) {
+		if (!prepareImage(&ctx->swapchain.images[i])) {
+			goto fail;
+		}
 	}
 	framebufferResized = false;
 	return true;
+
+fail:
+	Vulkan_DestroySwapchain(ctx);
+	return false;
 }
 
 static void framebufferSizeChanged(
@@ -325,11 +285,15 @@ static void framebufferSizeChanged(
 
 bool Vulkan_Init(void)
 {
+	if (ctx->instance) {
+		return false;
+	}
 	if (!Vulkan_CreateInstance(ctx) || !createSurface(ctx) ||
 		!Vulkan_SelectPhysicalDevice(ctx) ||
 		!Vulkan_CreateLogicalDevice(ctx)) {
-		return false;
+		goto fail;
 	}
+	glfwSetFramebufferSizeCallback(window, framebufferSizeChanged);
 	VkPipelineLayoutCreateInfo layout = {
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
 	VkFenceCreateInfo fence = {
@@ -340,18 +304,32 @@ bool Vulkan_Init(void)
 		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
 	if (!createShader(vertexCode, sizeof(vertexCode), &vertexShader) ||
 		!createShader(
-			fragmentCode, sizeof(fragmentCode), &fragmentShader) ||
-		!VULKAN_OK(vkCreatePipelineLayout(
-			ctx->device, &layout, nullptr, &pipelineLayout)) ||
-		!VULKAN_OK(vkCreateFence(
-			ctx->device, &fence, nullptr, &frameFence)) ||
-		!VULKAN_OK(vkCreateSemaphore(
-			ctx->device, &semaphore, nullptr, &imageAvailable))) {
-		return false;
+			fragmentCode, sizeof(fragmentCode), &fragmentShader)) {
+		goto fail;
 	}
-	glfwSetFramebufferSizeCallback(window, framebufferSizeChanged);
+	if (!VULKAN_OK(vkCreatePipelineLayout(
+		    ctx->device, &layout, nullptr, &pipelineLayout))) {
+		pipelineLayout = VK_NULL_HANDLE;
+		goto fail;
+	}
+	if (!VULKAN_OK(
+		    vkCreateFence(ctx->device, &fence, nullptr, &frameFence))) {
+		frameFence = VK_NULL_HANDLE;
+		goto fail;
+	}
+	if (!VULKAN_OK(vkCreateSemaphore(
+		    ctx->device, &semaphore, nullptr, &imageAvailable))) {
+		imageAvailable = VK_NULL_HANDLE;
+		goto fail;
+	}
 	framebufferResized = true;
-	return recreateSwapchain();
+	if (recreateSwapchain()) {
+		return true;
+	}
+
+fail:
+	Vulkan_Shutdown();
+	return false;
 }
 
 bool Vulkan_Draw(void)
@@ -383,7 +361,7 @@ bool Vulkan_Draw(void)
 
 	// Reacquiring this image also makes its presentation semaphore safe to
 	// reuse.
-	VulkanSwapchainImage *image = &renderResources.images[index];
+	VulkanSwapchainImage *image = &ctx->swapchain.images[index];
 	VkPipelineStageFlags waitStage =
 		VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 	VkSubmitInfo submit = {
@@ -423,8 +401,9 @@ bool Vulkan_Draw(void)
 void Vulkan_Shutdown(void)
 {
 	if (ctx->device) {
+		glfwSetFramebufferSizeCallback(window, nullptr);
 		VULKAN_OK(vkDeviceWaitIdle(ctx->device));
-		destroySwapchainResources();
+		Vulkan_DestroySwapchain(ctx);
 		vkDestroySemaphore(ctx->device, imageAvailable, nullptr);
 		vkDestroyFence(ctx->device, frameFence, nullptr);
 		vkDestroyPipelineLayout(ctx->device, pipelineLayout, nullptr);
@@ -438,5 +417,5 @@ void Vulkan_Shutdown(void)
 	}
 	destroySurface(ctx);
 	Vulkan_DestroyInstance(ctx);
-	*ctx = (VulkanContext){};
+	*ctx = (typeof(*ctx)){};
 }

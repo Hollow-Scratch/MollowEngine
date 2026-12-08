@@ -1,42 +1,36 @@
 #include "Swapchain.h"
 #include "../Vector.h"
+#include "image_view.h"
 
 #include <stdlib.h>
 
 static VkResult chooseSurfaceFormat(
 	const VulkanContext *ctx, VkSurfaceFormatKHR *format)
 {
-	VECTOR_AUTO formats = VECTOR_INIT(VkSurfaceFormatKHR);
+	vector formats = VECTOR_INIT(VkSurfaceFormatKHR);
 	uint32_t count;
 	VkResult result;
 	do {
 		result = vkGetPhysicalDeviceSurfaceFormatsKHR(
 			ctx->physicalDevice, ctx->surface, &count, nullptr);
-		if (result != VK_SUCCESS) {
-			return result;
-		}
-		if (!count) {
+		if (result != VK_SUCCESS || !count) {
 			break;
 		}
-		if (!VECTOR_RESIZE(&formats, count)) {
-			return VK_ERROR_OUT_OF_HOST_MEMORY;
+		if (!vector_resize(&formats, count)) {
+			result = VK_ERROR_OUT_OF_HOST_MEMORY;
+			break;
 		}
 		result = vkGetPhysicalDeviceSurfaceFormatsKHR(
 			ctx->physicalDevice, ctx->surface, &count,
 			formats.data);
 	} while (result == VK_INCOMPLETE);
-	if (result != VK_SUCCESS) {
-		return result;
-	}
-	if (!count) {
-		return VK_ERROR_FORMAT_NOT_SUPPORTED;
+	if (result != VK_SUCCESS || !count) {
+		vector_free(&formats);
+		return result == VK_SUCCESS ? VK_ERROR_FORMAT_NOT_SUPPORTED
+					    : result;
 	}
 	const VkSurfaceFormatKHR *available = formats.data;
 	*format = available[0];
-	if (count == 1 && format->format == VK_FORMAT_UNDEFINED) {
-		format->format = VK_FORMAT_B8G8R8A8_SRGB;
-		return VK_SUCCESS;
-	}
 	for (uint32_t i = 0; i < count; ++i) {
 		if (available[i].format == VK_FORMAT_B8G8R8A8_SRGB &&
 			available[i].colorSpace ==
@@ -45,13 +39,16 @@ static VkResult chooseSurfaceFormat(
 			break;
 		}
 	}
+	if (count == 1 && format->format == VK_FORMAT_UNDEFINED) {
+		format->format = VK_FORMAT_B8G8R8A8_SRGB;
+	}
+	vector_free(&formats);
 	return VK_SUCCESS;
 }
 
 static VkResult choosePresentMode(
 	const VulkanContext *ctx, VkPresentModeKHR *mode)
 {
-	VECTOR_AUTO modes = VECTOR_INIT(VkPresentModeKHR);
 	uint32_t count;
 	VkResult result;
 	do {
@@ -63,29 +60,29 @@ static VkResult choosePresentMode(
 		if (!count) {
 			return VK_ERROR_INITIALIZATION_FAILED;
 		}
-		if (!VECTOR_RESIZE(&modes, count)) {
+		VkPresentModeKHR *modes = calloc(count, sizeof(*modes));
+		if (!modes) {
 			return VK_ERROR_OUT_OF_HOST_MEMORY;
 		}
 		result = vkGetPhysicalDeviceSurfacePresentModesKHR(
-			ctx->physicalDevice, ctx->surface, &count, modes.data);
+			ctx->physicalDevice, ctx->surface, &count, modes);
+		if (result == VK_SUCCESS) {
+			result = VK_ERROR_INITIALIZATION_FAILED;
+			for (uint32_t i = 0; i < count; ++i) {
+				if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+					*mode = modes[i];
+					result = VK_SUCCESS;
+					break;
+				}
+				if (modes[i] == VK_PRESENT_MODE_FIFO_KHR) {
+					*mode = modes[i];
+					result = VK_SUCCESS;
+				}
+			}
+		}
+		free(modes);
 	} while (result == VK_INCOMPLETE);
-	if (result != VK_SUCCESS) {
-		return result;
-	}
-
-	const VkPresentModeKHR *available = modes.data;
-	bool supportsFifo = false;
-	for (uint32_t i = 0; i < count; ++i) {
-		if (available[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
-			*mode = available[i];
-			return VK_SUCCESS;
-		}
-		if (available[i] == VK_PRESENT_MODE_FIFO_KHR) {
-			supportsFifo = true;
-		}
-	}
-	*mode = VK_PRESENT_MODE_FIFO_KHR;
-	return supportsFifo ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
+	return result;
 }
 
 static uint32_t clampExtent(uint32_t size, uint32_t min, uint32_t max)
@@ -96,9 +93,9 @@ static uint32_t clampExtent(uint32_t size, uint32_t min, uint32_t max)
 	return size > max ? max : size;
 }
 
-static VkResult getSwapchainImages(VkDevice device, VulkanSwapchain *swapchain)
+static VkResult createSwapchainImages(
+	VkDevice device, VulkanSwapchain *swapchain)
 {
-	VECTOR_AUTO images = VECTOR_INIT(VkImage);
 	uint32_t count;
 	VkResult result;
 	do {
@@ -108,25 +105,21 @@ static VkResult getSwapchainImages(VkDevice device, VulkanSwapchain *swapchain)
 			return result;
 		}
 		if (!count) {
-			break;
+			return VK_ERROR_INITIALIZATION_FAILED;
 		}
-		if (!VECTOR_RESIZE(&images, count)) {
+		VkImage *handles = calloc(count, sizeof(*handles));
+		if (!handles) {
 			return VK_ERROR_OUT_OF_HOST_MEMORY;
 		}
 		result = vkGetSwapchainImagesKHR(
-			device, swapchain->handle, &count, images.data);
+			device, swapchain->handle, &count, handles);
+		if (result == VK_SUCCESS) {
+			result = Vulkan_CreateImageViews(
+				device, swapchain, count, handles);
+		}
+		free(handles);
 	} while (result == VK_INCOMPLETE);
-	if (result != VK_SUCCESS) {
-		return result;
-	}
-	if (!count) {
-		return VK_ERROR_INITIALIZATION_FAILED;
-	}
-
-	swapchain->imageCount = count;
-	swapchain->images = images.data;
-	images.data = nullptr;
-	return VK_SUCCESS;
+	return result;
 }
 
 VkResult Vulkan_CreateSwapchain(
@@ -200,31 +193,35 @@ VkResult Vulkan_CreateSwapchain(
 		.presentMode = mode,
 		.clipped = VK_TRUE,
 	};
-	VulkanSwapchain swapchain = {
-		.imageFormat = format.format, .extent = extent};
-	result = vkCreateSwapchainKHR(
-		ctx->device, &info, nullptr, &swapchain.handle);
+	VkSwapchainKHR handle;
+	result = vkCreateSwapchainKHR(ctx->device, &info, nullptr, &handle);
 	if (result != VK_SUCCESS) {
 		return result;
 	}
-	result = getSwapchainImages(ctx->device, &swapchain);
+	ctx->swapchain = (VulkanSwapchain){.handle = handle,
+		.imageFormat = format.format,
+		.extent = extent};
+	result = createSwapchainImages(ctx->device, &ctx->swapchain);
 	if (result != VK_SUCCESS) {
-		vkDestroySwapchainKHR(ctx->device, swapchain.handle, nullptr);
-		return result;
+		Vulkan_DestroySwapchain(ctx);
 	}
-	ctx->swapchain = swapchain;
-	return VK_SUCCESS;
+	return result;
 }
 
 void Vulkan_DestroySwapchain(VulkanContext *ctx)
 {
-	if (!ctx) {
+	if (!ctx || !ctx->swapchain.handle) {
 		return;
 	}
-	if (ctx->device && ctx->swapchain.handle) {
-		vkDestroySwapchainKHR(
-			ctx->device, ctx->swapchain.handle, nullptr);
+	vkDestroyCommandPool(ctx->device, ctx->swapchain.commandPool, nullptr);
+	for (uint32_t i = 0; i < ctx->swapchain.imageCount; ++i) {
+		VulkanSwapchainImage *image = &ctx->swapchain.images[i];
+		vkDestroySemaphore(ctx->device, image->renderFinished, nullptr);
+		vkDestroyFramebuffer(ctx->device, image->framebuffer, nullptr);
 	}
-	free(ctx->swapchain.images);
+	vkDestroyPipeline(ctx->device, ctx->swapchain.pipeline, nullptr);
+	vkDestroyRenderPass(ctx->device, ctx->swapchain.renderPass, nullptr);
+	Vulkan_DestroyImageViews(ctx->device, &ctx->swapchain);
+	vkDestroySwapchainKHR(ctx->device, ctx->swapchain.handle, nullptr);
 	ctx->swapchain = (VulkanSwapchain){};
 }

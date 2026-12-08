@@ -4,18 +4,21 @@
 #include <stdlib.h>
 #include <string.h>
 
-void vector_append(vector *vec, const void *value)
+bool vector_append(vector *vec, const void *value)
 {
 	if (vec->lenght >= vec->capacity) {
-		vec->capacity = (vec->capacity == 0) ? 2 : vec->capacity * 2;
-		vec->data =
-			realloc(vec->data, vec->capacity * vec->element_size);
+		if (vec->capacity > SIZE_MAX / 2 ||
+			!vector_resize(
+				vec, vec->capacity ? vec->capacity * 2 : 2)) {
+			return false;
+		}
 	}
 
 	void *target = (char *)vec->data + (vec->lenght * vec->element_size);
 
 	memcpy(target, value, vec->element_size);
 	vec->lenght++;
+	return true;
 }
 
 void vector_pop(vector *vec, void *out_value)
