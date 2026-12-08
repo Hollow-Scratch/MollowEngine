@@ -12,6 +12,8 @@ typedef struct VulkanSwapchain {
 	VkSwapchainKHR handle;
 	uint32_t imageCount;
 	VkImage *images;
+	VkImageView *imageViews;
+	
 	VkFormat imageFormat;
 	VkExtent2D extent;
 } VulkanSwapchain;
