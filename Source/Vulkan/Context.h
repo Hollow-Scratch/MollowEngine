@@ -3,6 +3,19 @@
 
 #include <vulkan/vulkan.h>
 
+typedef struct QueueFamilyIndices {
+	uint32_t graphics;
+	uint32_t present;
+} QueueFamilyIndices;
+
+typedef struct VulkanSwapchain {
+	VkSwapchainKHR handle;
+	uint32_t imageCount;
+	VkImage *images;
+	VkFormat imageFormat;
+	VkExtent2D extent;
+} VulkanSwapchain;
+
 typedef struct VulkanContext {
 	VkInstance instance;
 	VkDebugUtilsMessengerEXT debugMessenger;
@@ -13,6 +26,8 @@ typedef struct VulkanContext {
 
 	VkQueue graphicsQueue;
 	VkQueue presentQueue;
+	QueueFamilyIndices queueFamilies;
+	VulkanSwapchain swapchain;
 } VulkanContext;
 
 #endif

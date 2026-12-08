@@ -1,6 +1,7 @@
 #ifndef HOLLOW_VECTOR_HEADER
 #define HOLLOW_VECTOR_HEADER
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 typedef struct vector {
@@ -11,7 +12,7 @@ typedef struct vector {
 void vector_append(vector *vec, const void *value);
 void vector_pop(vector *vec, void *out_value);
 void vector_free(vector *vec);
-void vector_resize(vector *vector, size_t new_capacity);
+bool vector_resize(vector *vec, size_t new_capacity);
 void *vector_get(vector *vec, size_t index);
 
 #define VECTOR_AUTO __attribute__((cleanup(vector_free))) vector
@@ -19,7 +20,7 @@ void *vector_get(vector *vec, size_t index);
 #define VECTOR_INIT(type)                                                      \
 	(vector)                                                               \
 	{                                                                      \
-		.data = NULL, .lenght = 0, .capacity = 0,                      \
+		.data = nullptr, .lenght = 0, .capacity = 0,                   \
 		.element_size = sizeof(type)                                   \
 	}
 

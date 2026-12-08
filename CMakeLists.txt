@@ -23,6 +23,8 @@ add_executable(
 
 	Source/Vulkan/Vulkan.c
 	Source/Vulkan/Instance.c
+	Source/Vulkan/Surface.c
+	Source/Vulkan/Swapchain.c
 	Source/Vulkan/ValidationLayer.c
 	Source/Vulkan/Device.c
 	Source/Vulkan/Debug.c

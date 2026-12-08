@@ -175,7 +175,7 @@ bool Vulkan_CreateDebugMessenger(VulkanContext *ctx,
 
     VkDebugUtilsMessengerEXT messenger;
     if (!VULKAN_OK(createMessenger(
-            ctx->instance, createInfo, NULL, &messenger))) {
+            ctx->instance, createInfo, nullptr, &messenger))) {
         return false;
     }
     ctx->debugMessenger = messenger;
@@ -186,8 +186,8 @@ bool Vulkan_CreateDebugMessenger(VulkanContext *ctx,
 void Vulkan_DestroyDebugMessenger(VulkanContext *ctx)
 {
     if (ctx->debugMessenger != VK_NULL_HANDLE) {
-        ctx->destroyDebugMessenger(ctx->instance, ctx->debugMessenger, NULL);
+        ctx->destroyDebugMessenger(ctx->instance, ctx->debugMessenger, nullptr);
         ctx->debugMessenger = VK_NULL_HANDLE;
-        ctx->destroyDebugMessenger = NULL;
+        ctx->destroyDebugMessenger = nullptr;
     }
 }

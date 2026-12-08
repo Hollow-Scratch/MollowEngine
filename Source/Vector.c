@@ -25,7 +25,7 @@ void vector_pop(vector *vec, void *out_value)
 	}
 
 	vec->lenght--;
-	if (out_value != NULL) {
+	if (out_value != nullptr) {
 		void *source =
 			(char *)vec->data + (vec->lenght * vec->element_size);
 		memcpy(out_value, source, vec->element_size);
@@ -41,19 +41,27 @@ void vector_free(vector *vec)
 	vec->element_size = 0;
 }
 
-void vector_resize(vector *vec, size_t new_capacity)
+bool vector_resize(vector *vec, size_t new_capacity)
 {
 	if (new_capacity == 0) {
 		vector_free(vec);
-		return;
+		return true;
+	}
+	if (!vec->element_size || new_capacity > SIZE_MAX / vec->element_size) {
+		return false;
 	}
 
-	vec->data = realloc(vec->data, new_capacity * vec->element_size);
+	void *data = realloc(vec->data, new_capacity * vec->element_size);
+	if (!data) {
+		return false;
+	}
+	vec->data = data;
 	vec->capacity = new_capacity;
 
 	if (vec->lenght > vec->capacity) {
 		vec->lenght = vec->capacity;
 	}
+	return true;
 }
 
 void *vector_get(vector *vec, size_t index)

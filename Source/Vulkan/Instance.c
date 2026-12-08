@@ -37,7 +37,7 @@ bool Vulkan_CreateInstance(VulkanContext *ctx)
     bool useDebugUtils =
         createInfo.enabledLayerCount && Vulkan_CheckDebugUtilsSupport();
     VkDebugUtilsMessengerCreateInfoEXT debugInfo;
-    const char **enabledExtensions = NULL;
+    const char **enabledExtensions = nullptr;
     if (useDebugUtils) {
         enabledExtensions =
             malloc((glfwExtensionCount + 1) * sizeof(*enabledExtensions));
@@ -57,7 +57,7 @@ bool Vulkan_CreateInstance(VulkanContext *ctx)
     }
 
     VkInstance instance;
-    bool success = VULKAN_OK(vkCreateInstance(&createInfo, NULL, &instance));
+    bool success = VULKAN_OK(vkCreateInstance(&createInfo, nullptr, &instance));
     free(enabledExtensions);
     if (!success) {
         return false;
@@ -74,7 +74,7 @@ void Vulkan_DestroyInstance(VulkanContext *ctx)
 {
     if (ctx->instance != VK_NULL_HANDLE) {
         Vulkan_DestroyDebugMessenger(ctx);
-        vkDestroyInstance(ctx->instance, NULL);
+        vkDestroyInstance(ctx->instance, nullptr);
         ctx->instance = VK_NULL_HANDLE;
     }
 }
