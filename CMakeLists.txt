@@ -26,7 +26,6 @@ set(GLFW_LIBRARY_TYPE STATIC CACHE STRING "" FORCE)
 
 add_subdirectory(external/glfw EXCLUDE_FROM_ALL)
 
-
 set(engine_sources
 	Source/Platform.c
 	Source/Vector.c
@@ -43,10 +42,17 @@ set(engine_sources
 	Source/Vulkan/Memory.c
 	Source/Vulkan/Buffer.c
 	Source/Vulkan/Pipeline.c
+	Source/Vulkan/Mesh.c
+	Source/Vulkan/Image.c
 	Source/Vulkan/Renderer.c
 )
 
-add_executable(Game Source/Game.c Source/main.c ${engine_sources})
+set(extra
+	Source/ThirdParty/stb_image.c
+)
+
+add_executable(Game Source/Game.c Source/main.c ${extra} ${engine_sources})
+
 
 find_package(Vulkan 1.3 REQUIRED)
 
@@ -77,27 +83,31 @@ target_link_directories(Game PRIVATE
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 	# Keep debug information and the Nix shell's _FORTIFY_SOURCE checks.
 	target_compile_options(Game PRIVATE
-								-g3
-								-Og
-								-Wall
-								-Wextra
-								-Wpedantic
-								-Wshadow
-								-Wformat=2
-								-fno-omit-frame-pointer
-								-fsanitize=address,undefined
-				)
+		-g3
+		-Og
+		-Wall
+		-Wextra
+		-Wpedantic
+		-Wshadow
+		-Wformat=2
+		-fno-omit-frame-pointer
+		-fsanitize=address,undefined
+		)
 
 	# This is the missing piece that links libasan and libubsan:
 	target_link_options(Game PRIVATE
-								-fsanitize=address,undefined
-				)
+		-fsanitize=address,undefined
+		)
 endif()
 
+target_include_directories(Game SYSTEM PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/external/stb
+)
 
 target_link_libraries(Game PRIVATE
 	glfw
 	Vulkan::Vulkan
+	m
 )
 
 option(MOLLOW_BUILD_RENDERER_TESTS "Build the interactive Wayland renderer test" OFF)

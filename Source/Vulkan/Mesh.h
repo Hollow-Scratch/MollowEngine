@@ -1,0 +1,6 @@
+#ifndef HOLLOW_MESH_HEADER
+#define HOLLOW_MESH_HEADER
+
+
+
+#endif // HOLLOW_MESH_HEADER
