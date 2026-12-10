@@ -5,8 +5,9 @@
 
 #include <stdbool.h>
 
-void Vulkan_InitValidationLayers(VkInstanceCreateInfo *createInfo);
+bool Vulkan_InitValidationLayers(VkInstanceCreateInfo *createInfo);
 bool Vulkan_CheckDebugUtilsSupport(void);
+bool Vulkan_CheckValidationFeaturesSupport(void);
 void Vulkan_PopulateDebugMessengerCreateInfo(
 	VkDebugUtilsMessengerCreateInfoEXT *createInfo);
 bool Vulkan_CreateDebugMessenger(VulkanContext *ctx,

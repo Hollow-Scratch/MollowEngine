@@ -202,6 +202,21 @@ VkResult Vulkan_CreateSwapchain(
 		.imageFormat = format.format,
 		.extent = extent};
 	result = createSwapchainImages(ctx->device, &ctx->swapchain);
+	if (result == VK_SUCCESS) {
+		VkSemaphoreCreateInfo semaphore = {
+			.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+		};
+		for (uint32_t i = 0; i < ctx->swapchain.imageCount; ++i) {
+			VkSemaphore renderFinished = VK_NULL_HANDLE;
+			result = vkCreateSemaphore(ctx->device, &semaphore,
+				nullptr, &renderFinished);
+			if (result != VK_SUCCESS) {
+				break;
+			}
+			ctx->swapchain.images[i].renderFinished =
+				renderFinished;
+		}
+	}
 	if (result != VK_SUCCESS) {
 		Vulkan_DestroySwapchain(ctx);
 	}
@@ -213,14 +228,10 @@ void Vulkan_DestroySwapchain(VulkanContext *ctx)
 	if (!ctx || !ctx->swapchain.handle) {
 		return;
 	}
-	vkDestroyCommandPool(ctx->device, ctx->swapchain.commandPool, nullptr);
 	for (uint32_t i = 0; i < ctx->swapchain.imageCount; ++i) {
 		VulkanSwapchainImage *image = &ctx->swapchain.images[i];
 		vkDestroySemaphore(ctx->device, image->renderFinished, nullptr);
-		vkDestroyFramebuffer(ctx->device, image->framebuffer, nullptr);
 	}
-	vkDestroyPipeline(ctx->device, ctx->swapchain.pipeline, nullptr);
-	vkDestroyRenderPass(ctx->device, ctx->swapchain.renderPass, nullptr);
 	Vulkan_DestroyImageViews(ctx->device, &ctx->swapchain);
 	vkDestroySwapchainKHR(ctx->device, ctx->swapchain.handle, nullptr);
 	ctx->swapchain = (VulkanSwapchain){};

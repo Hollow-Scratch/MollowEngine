@@ -43,7 +43,7 @@ static bool checkValidationLayerSupport(void)
 	return false;
 }
 
-static bool supportsDebugUtils(const char *layer)
+static bool supportsInstanceExtension(const char *layer, const char *extension)
 {
 	uint32_t count;
 	VkResult result;
@@ -63,8 +63,7 @@ static bool supportsDebugUtils(const char *layer)
 		if (result == VK_SUCCESS || result == VK_INCOMPLETE) {
 			for (uint32_t i = 0; i < count; ++i) {
 				if (strcmp(properties[i].extensionName,
-					    VK_EXT_DEBUG_UTILS_EXTENSION_NAME) ==
-					0) {
+					    extension) == 0) {
 					free(properties);
 					return true;
 				}
@@ -111,28 +110,42 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL debugCallback(
 	return VK_FALSE;
 }
 
-void Vulkan_InitValidationLayers(VkInstanceCreateInfo *createInfo)
+bool Vulkan_InitValidationLayers(VkInstanceCreateInfo *createInfo)
 {
 	if (!enableValidationLayers) {
-		return;
+		return true;
 	}
 	if (!checkValidationLayerSupport()) {
 		fprintf(stderr, "Validation layers are not supported\n");
-		return;
+		return false;
 	}
 
 	createInfo->enabledLayerCount = 1;
 	createInfo->ppEnabledLayerNames = &validationLayer;
+	return true;
 }
 
 bool Vulkan_CheckDebugUtilsSupport(void)
 {
-	if (!supportsDebugUtils(nullptr) &&
-		!supportsDebugUtils(validationLayer)) {
+	if (!supportsInstanceExtension(
+		    nullptr, VK_EXT_DEBUG_UTILS_EXTENSION_NAME) &&
+		!supportsInstanceExtension(
+			validationLayer, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
 		fprintf(stderr, "VK_EXT_debug_utils is not supported\n");
 		return false;
 	}
 
+	return true;
+}
+
+bool Vulkan_CheckValidationFeaturesSupport(void)
+{
+	if (!supportsInstanceExtension(validationLayer,
+		    VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME)) {
+		fprintf(stderr,
+			"VK_EXT_validation_features is not supported\n");
+		return false;
+	}
 	return true;
 }
 

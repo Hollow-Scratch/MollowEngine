@@ -14,7 +14,7 @@ bool Vulkan_CreateInstance(VulkanContext *ctx)
 		.applicationVersion = VK_MAKE_VERSION(1, 0, 0),
 		.pEngineName = "No Engine",
 		.engineVersion = VK_MAKE_VERSION(1, 0, 0),
-		.apiVersion = VK_API_VERSION_1_0,
+		.apiVersion = VK_API_VERSION_1_3,
 	};
 
 	uint32_t glfwExtensionCount = 0;
@@ -32,15 +32,28 @@ bool Vulkan_CreateInstance(VulkanContext *ctx)
 		.enabledExtensionCount = glfwExtensionCount,
 		.ppEnabledExtensionNames = glfwExtensions,
 	};
-	Vulkan_InitValidationLayers(&createInfo);
+	if (!Vulkan_InitValidationLayers(&createInfo)) {
+		return false;
+	}
 
-	bool useDebugUtils =
-		createInfo.enabledLayerCount && Vulkan_CheckDebugUtilsSupport();
+	bool useDebugUtils = createInfo.enabledLayerCount != 0;
 	VkDebugUtilsMessengerCreateInfoEXT debugInfo;
+	const VkValidationFeatureEnableEXT synchronizationValidation =
+		VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+	VkValidationFeaturesEXT validationFeatures = {
+		.sType = VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT,
+		.pNext = &debugInfo,
+		.enabledValidationFeatureCount = 1,
+		.pEnabledValidationFeatures = &synchronizationValidation,
+	};
 	const char **enabledExtensions = nullptr;
 	if (useDebugUtils) {
+		if (!Vulkan_CheckDebugUtilsSupport() ||
+			!Vulkan_CheckValidationFeaturesSupport()) {
+			return false;
+		}
 		enabledExtensions = malloc(
-			(glfwExtensionCount + 1) * sizeof(*enabledExtensions));
+			(glfwExtensionCount + 2) * sizeof(*enabledExtensions));
 		if (!enabledExtensions) {
 			return false;
 		}
@@ -49,11 +62,13 @@ bool Vulkan_CreateInstance(VulkanContext *ctx)
 		}
 		enabledExtensions[glfwExtensionCount] =
 			VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
-		createInfo.enabledExtensionCount++;
+		enabledExtensions[glfwExtensionCount + 1] =
+			VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME;
+		createInfo.enabledExtensionCount += 2;
 		createInfo.ppEnabledExtensionNames = enabledExtensions;
 
 		Vulkan_PopulateDebugMessengerCreateInfo(&debugInfo);
-		createInfo.pNext = &debugInfo;
+		createInfo.pNext = &validationFeatures;
 	}
 
 	VkInstance instance;

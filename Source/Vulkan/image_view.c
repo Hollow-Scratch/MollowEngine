@@ -25,6 +25,8 @@ VkResult Vulkan_CreateImageViews(VkDevice device, VulkanSwapchain *swapchain,
 			},
 	};
 	for (uint32_t i = 0; i < count; ++i) {
+		swapchain->images[i].handle = handles[i];
+		swapchain->images[i].layout = VK_IMAGE_LAYOUT_UNDEFINED;
 		info.image = handles[i];
 		VkResult result = vkCreateImageView(
 			device, &info, nullptr, &swapchain->images[i].view);

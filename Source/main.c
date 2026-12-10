@@ -19,6 +19,9 @@ int main()
 
 	while (renderOk && Running && !WindowShouldClose()) {
 		Platform_Update();
+		if (WindowShouldClose()) {
+			break;
+		}
 		GAME_UPDATE(0.0016);
 		renderOk = Vulkan_Draw();
 	}

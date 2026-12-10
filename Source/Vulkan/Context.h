@@ -9,17 +9,14 @@ typedef struct QueueFamilyIndices {
 } QueueFamilyIndices;
 
 typedef struct VulkanSwapchainImage {
+	VkImage handle;
 	VkImageView view;
-	VkFramebuffer framebuffer;
-	VkCommandBuffer commands;
+	VkImageLayout layout;
 	VkSemaphore renderFinished;
 } VulkanSwapchainImage;
 
 typedef struct VulkanSwapchain {
 	VkSwapchainKHR handle;
-	VkRenderPass renderPass;
-	VkPipeline pipeline;
-	VkCommandPool commandPool;
 	uint32_t imageCount;
 	VulkanSwapchainImage *images;
 	VkFormat imageFormat;
