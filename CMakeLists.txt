@@ -40,6 +40,8 @@ set(engine_sources
 	Source/Vulkan/Device.c
 	Source/Vulkan/Debug.c
 	Source/Vulkan/Command.c
+	Source/Vulkan/Memory.c
+	Source/Vulkan/Buffer.c
 	Source/Vulkan/Pipeline.c
 	Source/Vulkan/Renderer.c
 )

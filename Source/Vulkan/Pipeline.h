@@ -3,6 +3,11 @@
 
 #include "Context.h"
 
+typedef struct VulkanVertex {
+	float position[2];
+	float color[3];
+} VulkanVertex;
+
 typedef struct VulkanPipeline {
 	VkPipeline handle;
 	VkPipelineLayout layout;

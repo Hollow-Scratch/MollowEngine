@@ -44,7 +44,9 @@ bool Vulkan_Draw(void)
 void Vulkan_Shutdown(void)
 {
 	if (ctx->device) {
-		Vulkan_DestroyRenderer(ctx, &renderer);
+		if (!Vulkan_DestroyRenderer(ctx, &renderer)) {
+			return;
+		}
 		Vulkan_DestroyLogicalDevice(ctx);
 	}
 	destroySurface(ctx);

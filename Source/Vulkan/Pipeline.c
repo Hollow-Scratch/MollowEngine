@@ -69,9 +69,28 @@ bool Vulkan_CreatePipeline(
 			.module = fragmentShader,
 			.pName = "main"},
 	};
+	VkVertexInputBindingDescription binding = {
+		.binding = 0,
+		.stride = sizeof(VulkanVertex),
+		.inputRate = VK_VERTEX_INPUT_RATE_VERTEX,
+	};
+	VkVertexInputAttributeDescription attributes[] = {
+		{.location = 0,
+			.binding = 0,
+			.format = VK_FORMAT_R32G32_SFLOAT,
+			.offset = offsetof(VulkanVertex, position)},
+		{.location = 1,
+			.binding = 0,
+			.format = VK_FORMAT_R32G32B32_SFLOAT,
+			.offset = offsetof(VulkanVertex, color)},
+	};
 	VkPipelineVertexInputStateCreateInfo vertexInput = {
 		.sType =
 			VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+		.vertexBindingDescriptionCount = 1,
+		.pVertexBindingDescriptions = &binding,
+		.vertexAttributeDescriptionCount = VULKAN_COUNT_OF(attributes),
+		.pVertexAttributeDescriptions = attributes,
 	};
 	VkPipelineInputAssemblyStateCreateInfo assembly = {
 		.sType =

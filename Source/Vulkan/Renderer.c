@@ -3,6 +3,45 @@
 #include "Debug.h"
 #include "Swapchain.h"
 
+// Two meshes occupy regions of the same vertex/index buffers. Indices are
+// local to each mesh; firstIndex and vertexOffset select their regions.
+static const VulkanVertex vertices[] = {
+	{{-0.9f, 0.5f}, {1.0f, 0.2f, 0.1f}},
+	{{-0.5f, -0.5f}, {0.2f, 1.0f, 0.3f}},
+	{{-0.1f, 0.5f}, {0.2f, 0.3f, 1.0f}},
+	{{0.1f, -0.5f}, {0.1f, 0.8f, 1.0f}},
+	{{0.9f, -0.5f}, {0.8f, 0.2f, 1.0f}},
+	{{0.9f, 0.5f}, {1.0f, 0.8f, 0.1f}},
+	{{0.1f, 0.5f}, {0.2f, 1.0f, 0.6f}},
+};
+static const uint16_t indices[] = {0, 1, 2, 0, 1, 2, 2, 3, 0};
+static const struct {
+	uint32_t firstIndex;
+	uint32_t indexCount;
+	int32_t vertexOffset;
+} meshes[] = {{0, 3, 0}, {3, 6, 3}};
+
+static bool createGeometry(VulkanContext *ctx, VulkanRenderer *renderer)
+{
+	return Vulkan_InitMemoryAllocator(ctx, 0, &renderer->memory) &&
+		Vulkan_CreateBuffer(&renderer->memory, sizeof(vertices),
+			VK_BUFFER_USAGE_VERTEX_BUFFER_BIT |
+				VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0,
+			&renderer->vertices) &&
+		Vulkan_CreateBuffer(&renderer->memory, sizeof(indices),
+			VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
+				VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+			VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0,
+			&renderer->indices) &&
+		Vulkan_UploadBuffer(&renderer->memory, renderer->commandPool,
+			&renderer->vertices, 0, sizeof(vertices), vertices,
+			&renderer->upload) &&
+		Vulkan_UploadBuffer(&renderer->memory, renderer->commandPool,
+			&renderer->indices, 0, sizeof(indices), indices,
+			&renderer->upload);
+}
+
 static bool recreateSwapchain(VulkanContext *ctx, VulkanRenderer *renderer,
 	VkExtent2D framebufferExtent)
 {
@@ -35,7 +74,7 @@ static bool recreateSwapchain(VulkanContext *ctx, VulkanRenderer *renderer,
 	return true;
 }
 
-static bool recordTriangle(VulkanContext *ctx, VulkanRenderer *renderer,
+static bool recordGeometry(VulkanContext *ctx, VulkanRenderer *renderer,
 	VkCommandBuffer commands, VulkanSwapchainImage *image)
 {
 	if (!Vulkan_ResetCommandBuffer(commands)) {
@@ -102,7 +141,15 @@ static bool recordTriangle(VulkanContext *ctx, VulkanRenderer *renderer,
 		renderer->pipeline.handle);
 	vkCmdSetViewport(commands, 0, 1, &viewport);
 	vkCmdSetScissor(commands, 0, 1, &scissor);
-	vkCmdDraw(commands, 3, 1, 0, 0);
+	VkDeviceSize vertexOffset = 0;
+	vkCmdBindVertexBuffers(
+		commands, 0, 1, &renderer->vertices.handle, &vertexOffset);
+	vkCmdBindIndexBuffer(
+		commands, renderer->indices.handle, 0, VK_INDEX_TYPE_UINT16);
+	for (size_t i = 0; i < VULKAN_COUNT_OF(meshes); ++i) {
+		vkCmdDrawIndexed(commands, meshes[i].indexCount, 1,
+			meshes[i].firstIndex, meshes[i].vertexOffset, 0);
+	}
 	vkCmdEndRendering(commands);
 
 	barrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -150,6 +197,9 @@ bool Vulkan_InitRenderer(VulkanContext *ctx, VulkanRenderer *renderer)
 			frame->imageAvailable = VK_NULL_HANDLE;
 			goto fail;
 		}
+	}
+	if (!createGeometry(ctx, renderer)) {
+		goto fail;
 	}
 	renderer->swapchainDirty = true;
 	return true;
@@ -203,7 +253,7 @@ bool Vulkan_DrawFrame(VulkanContext *ctx, VulkanRenderer *renderer,
 	// image released.
 	frame->acquisitionPending = true;
 	VulkanSwapchainImage *image = &ctx->swapchain.images[index];
-	if (!recordTriangle(ctx, renderer, frame->commands, image)) {
+	if (!recordGeometry(ctx, renderer, frame->commands, image)) {
 		return false;
 	}
 	VkSemaphoreSubmitInfo wait = {
@@ -262,10 +312,10 @@ bool Vulkan_DrawFrame(VulkanContext *ctx, VulkanRenderer *renderer,
 	return true;
 }
 
-void Vulkan_DestroyRenderer(VulkanContext *ctx, VulkanRenderer *renderer)
+bool Vulkan_DestroyRenderer(VulkanContext *ctx, VulkanRenderer *renderer)
 {
 	if (!ctx || !ctx->device || !renderer) {
-		return;
+		return false;
 	}
 	// Recording or submission can fail after acquisition. Consume its
 	// signal before destroying the semaphore, without waiting on an
@@ -285,11 +335,31 @@ void Vulkan_DestroyRenderer(VulkanContext *ctx, VulkanRenderer *renderer)
 			.waitSemaphoreInfoCount = 1,
 			.pWaitSemaphoreInfos = &wait,
 		};
-		VULKAN_OK(vkQueueSubmit2(
-			ctx->graphicsQueue, 1, &submit, VK_NULL_HANDLE));
+		VkResult result = vkQueueSubmit2(
+			ctx->graphicsQueue, 1, &submit, VK_NULL_HANDLE);
+		if (!Vulkan_ResultSucceeded(result, "vkQueueSubmit2") &&
+			result != VK_ERROR_DEVICE_LOST) {
+			return false;
+		}
+		frame->acquisitionPending = false;
 	}
-	VULKAN_OK(vkDeviceWaitIdle(ctx->device));
+	VkResult result = vkDeviceWaitIdle(ctx->device);
+	if (!Vulkan_ResultSucceeded(result, "vkDeviceWaitIdle") &&
+		result != VK_ERROR_DEVICE_LOST) {
+		return false;
+	}
+	if (renderer->memory.ctx &&
+		!Vulkan_DestroyBufferUpload(
+			&renderer->memory, &renderer->upload) &&
+		renderer->upload.commands.buffer) {
+		return false;
+	}
 	Vulkan_DestroyCommandPool(ctx, &renderer->commandPool);
+	Vulkan_DestroyBuffer(&renderer->memory, &renderer->indices);
+	Vulkan_DestroyBuffer(&renderer->memory, &renderer->vertices);
+	if (!Vulkan_DestroyMemoryAllocator(&renderer->memory)) {
+		return false;
+	}
 	Vulkan_DestroySwapchain(ctx);
 	Vulkan_DestroyPipeline(ctx, &renderer->pipeline);
 	for (uint32_t i = 0; i < VULKAN_FRAMES_IN_FLIGHT; ++i) {
@@ -298,4 +368,5 @@ void Vulkan_DestroyRenderer(VulkanContext *ctx, VulkanRenderer *renderer)
 		vkDestroyFence(ctx->device, frame->fence, nullptr);
 	}
 	*renderer = (VulkanRenderer){};
+	return true;
 }
